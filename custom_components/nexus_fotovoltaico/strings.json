@@ -10,7 +10,7 @@
         "sections": {
           "potenze": {
             "name": "Potenze",
-            "description": "La produzione e' obbligatoria. Con lo scambio con la rete la card mostra il verso, e l'autoconsumo e' esatto anche con una batteria.",
+            "description": "La produzione e' obbligatoria. Con lo scambio con la rete la card mostra il verso, e l'autoconsumo conta anche quello che va nella batteria.",
             "data": {
               "produzione": "Produzione fotovoltaica",
               "consumo": "Consumo dell'abitazione",
@@ -61,7 +61,7 @@
         "sections": {
           "potenze": {
             "name": "Potenze",
-            "description": "La produzione e' obbligatoria. Con lo scambio con la rete la card mostra il verso, e l'autoconsumo e' esatto anche con una batteria.",
+            "description": "La produzione e' obbligatoria. Con lo scambio con la rete la card mostra il verso, e l'autoconsumo conta anche quello che va nella batteria.",
             "data": {
               "produzione": "Produzione fotovoltaica",
               "consumo": "Consumo dell'abitazione",

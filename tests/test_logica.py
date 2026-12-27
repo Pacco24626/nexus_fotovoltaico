@@ -18,6 +18,7 @@ from nexus_fotovoltaico.logica import (
     proposte,
     rinomina,
     verso_batteria,
+    verso_confermato,
     verso_rete,
 )
 
@@ -68,6 +69,33 @@ b.v("con la convenzione opposta si ribalta", verso_rete("-406", "prelievo_positi
 b.v("e anche il positivo", verso_rete("2430", "prelievo_positivo") == "prelievo")
 b.v("vicino a zero: fermo", verso_rete("3", "immissione_positiva") == "fermo")
 b.v("non disponibile: non si sa (non «fermo»)", verso_rete("unavailable", "immissione_positiva") is None)
+# Il rumore di un accumulo che tiene lo scambio a zero arriva a +-26 W (dicembre 2026).
+b.v("rumore della batteria che regola: -26 W e' fermo", verso_rete("-26", "immissione_positiva") == "fermo")
+b.v("30 W esatti: ancora fermo (soglia compresa)", verso_rete("30", "immissione_positiva") == "fermo")
+b.v("31 W: immissione", verso_rete("31", "immissione_positiva") == "immissione")
+b.v("-31 W: prelievo", verso_rete("-31", "immissione_positiva") == "prelievo")
+b.v("una punta da 89 W resta un'immissione: la conferma la decide il tempo",
+    verso_rete("89", "immissione_positiva") == "immissione")
+
+b.sezione("3b. Verso della rete: conferma nel tempo")
+b.v("il primo valore non aspetta", verso_confermato(None, "prelievo", None, False) == ("prelievo", None))
+b.v("lo stesso verso: niente in attesa", verso_confermato("prelievo", "prelievo", None, False) == ("prelievo", None))
+b.v("un verso nuovo resta in attesa, si mostra il vecchio",
+    verso_confermato("fermo", "prelievo", None, False) == ("fermo", "prelievo"))
+b.v("ancora in attesa finche' il tempo non e' passato",
+    verso_confermato("fermo", "prelievo", "prelievo", False) == ("fermo", "prelievo"))
+b.v("tempo passato con lo stesso verso: confermato",
+    verso_confermato("fermo", "prelievo", "prelievo", True) == ("prelievo", None))
+b.v("tornato al verso mostrato: l'attesa si annulla",
+    verso_confermato("fermo", "fermo", "prelievo", False) == ("fermo", None))
+b.v("candidato diverso da quello in attesa: si ricomincia con il nuovo, anche se il tempo e' passato",
+    verso_confermato("fermo", "immissione", "prelievo", True) == ("fermo", "immissione"))
+b.v("scambio illeggibile: si dice subito, senza aspettare",
+    verso_confermato("immissione", None, "prelievo", False) == (None, None))
+b.v("senza un verso di riferimento (avvio) il primo valore non aspetta, anche se e' fermo",
+    verso_confermato(None, "fermo", None, False) == ("fermo", None))
+b.v("con l'ultimo verso noto passato dopo un buco, un verso diverso aspetta",
+    verso_confermato("fermo", "immissione", None, False) == ("fermo", "immissione"))
 
 b.sezione("4. Verso della batteria")
 b.v("positivo = carica", verso_batteria("1500", "carica_positiva") == "carica")
@@ -91,8 +119,20 @@ b.v("lo scambio vince sul consumo quando ci sono tutti e due",
 b.v("scambio collegato ma non leggibile: non si ripiega sul consumo",
     autoconsumo({"produzione": "2150", "consumo": "480", "scambio_rete": "unavailable"}, I) is None)
 b.v("ne' scambio ne' consumo: non si calcola", autoconsumo({"produzione": "2150"}, I) is None)
-b.v("immissione maggiore della produzione (misure sfasate): non va sotto zero",
+b.v("immissione maggiore della produzione: non va sotto zero",
     autoconsumo({"produzione": "500", "scambio_rete": "800"}, I) == 0.0)
+# Casi veri di dicembre 2026, ibrido con batteria in scarica che tiene lo scambio a zero:
+# prima davano 0,0 % e 98,3 % con il fotovoltaico tutto in casa.
+b.v("22 W prodotti, +25 W di sforo della batteria: 100% (prima 0%)",
+    autoconsumo({"produzione": "22", "scambio_rete": "25"}, I) == 100.0)
+b.v("1303 W prodotti, +22 W di sforo: 100% (prima 98,3%)",
+    autoconsumo({"produzione": "1303", "scambio_rete": "22"}, I) == 100.0)
+b.v("30 W immessi: ancora rumore, 100%", autoconsumo({"produzione": "1000", "scambio_rete": "30"}, I) == 100.0)
+b.v("31 W immessi: si contano", autoconsumo({"produzione": "1000", "scambio_rete": "31"}, I) == 96.9)
+b.v("con la convenzione opposta la soglia vale lo stesso",
+    autoconsumo({"produzione": "22", "scambio_rete": "-25"}, "prelievo_positivo") == 100.0)
+b.v("batteria piena, immissione vera: 5030 su 5245 = 4,1% come prima",
+    autoconsumo({"produzione": "5245", "scambio_rete": "5030"}, I) == 4.1)
 
 b.sezione("6. Convenzione proposta dai valori di adesso")
 b.v("Nexus-T di notte: 46 - 452 = -406 e lo scambio e' -406: positivo = immissione",

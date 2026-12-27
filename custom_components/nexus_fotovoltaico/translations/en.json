@@ -10,7 +10,7 @@
         "sections": {
           "potenze": {
             "name": "Power",
-            "description": "PV production is required. With the grid exchange the card shows the direction, and self-consumption is exact even with a battery.",
+            "description": "PV production is required. With the grid exchange the card shows the direction, and self-consumption also counts what goes into the battery.",
             "data": {
               "produzione": "PV production",
               "consumo": "House consumption",
@@ -61,7 +61,7 @@
         "sections": {
           "potenze": {
             "name": "Power",
-            "description": "PV production is required. With the grid exchange the card shows the direction, and self-consumption is exact even with a battery.",
+            "description": "PV production is required. With the grid exchange the card shows the direction, and self-consumption also counts what goes into the battery.",
             "data": {
               "produzione": "PV production",
               "consumo": "House consumption",

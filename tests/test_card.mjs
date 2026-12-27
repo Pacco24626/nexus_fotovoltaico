@@ -67,7 +67,7 @@ v("senza mappe: stringa vuota", trovaMappa({ states: {} }) === "");
 v("ruolo della mappa", RUOLO_MAPPA === "mappa_fotovoltaico");
 v("la card si registra col suo nome", Boolean(definite["nexus-fotovoltaico-card"]) && Boolean(definite["nexus-fotovoltaico-card-editor"]));
 v("e si annuncia nel selettore delle card", window.customCards.some((c) => c.type === "nexus-fotovoltaico-card" && c.preview === true));
-v("versione della card allineata al manifest", VERSIONE_CARD === "1.1.0");
+v("versione della card allineata al manifest", VERSIONE_CARD === "1.1.1");
 
 console.log("\nVoci ritirate dal gateway");
 {

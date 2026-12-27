@@ -25,6 +25,9 @@ def _modulo(nome: str, **attributi):
 
 
 def callback(funzione):
+    # Come quello vero: un segno sulla funzione, che Home Assistant guarda per
+    # farla girare nel ciclo degli eventi e non in un thread.
+    funzione._hass_callback = True
     return funzione
 
 
@@ -219,7 +222,23 @@ def async_track_state_change_event(hass, entity_ids, azione):
     return annulla
 
 
-_modulo("homeassistant.helpers.event", async_track_state_change_event=async_track_state_change_event)
+def async_call_later(hass, ritardo, azione):
+    """Un timer finto: si registra in hass.timer e scatta con hass.avanza(secondi)."""
+    voce = [hass.adesso + float(ritardo), azione]
+    hass.timer.append(voce)
+
+    def annulla():
+        if voce in hass.timer:
+            hass.timer.remove(voce)
+
+    return annulla
+
+
+_modulo(
+    "homeassistant.helpers.event",
+    async_track_state_change_event=async_track_state_change_event,
+    async_call_later=async_call_later,
+)
 
 
 class _Config(dict):
@@ -389,6 +408,22 @@ class Hass:
         self.bus = Bus()
         self.config_entries = ConfigEntries()
         self.data: dict = {}
+        # Orologio finto per async_call_later: il tempo passa solo con avanza().
+        self.adesso = 0.0
+        self.timer: list = []
+
+    def avanza(self, secondi: float) -> None:
+        """Fa passare il tempo e fa scattare, in ordine, i timer scaduti."""
+        fine = self.adesso + secondi
+        while True:
+            scaduti = sorted((v for v in self.timer if v[0] <= fine), key=lambda v: v[0])
+            if not scaduti:
+                break
+            voce = scaduti[0]
+            self.timer.remove(voce)
+            self.adesso = voce[0]
+            voce[1](self.adesso)
+        self.adesso = fine
 
 
 class Entry:

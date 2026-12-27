@@ -14,7 +14,7 @@
  * Le funzioni di calcolo sono esportate e si provano a tavolino: tests/test_card.mjs
  */
 
-const VERSIONE_CARD = "1.1.0";
+const VERSIONE_CARD = "1.1.1";
 const DOMINIO = "nexus_fotovoltaico";
 const RUOLO_MAPPA = "mappa_fotovoltaico";
 const NOME_INTEGRAZIONE = "Nexus Fotovoltaico";

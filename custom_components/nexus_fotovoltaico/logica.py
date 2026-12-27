@@ -44,6 +44,17 @@ OBBLIGATORI = tuple(slot.chiave for slot in SLOT if slot.obbligatorio)
 
 # Sotto qualche watt la potenza e' rumore di misura: nessun verso.
 SOGLIA_W = 5
+# Lo scambio con la rete ne ha di piu'. Con un accumulo che tiene lo scambio a
+# zero oscilla di continuo fra -26 e +26 W (misurato su un ibrido con batteria,
+# dicembre 2026): con 5 W il verso cambiava ~7.600 volte al giorno, e la card
+# accendeva e spegneva «Prelievo dalla rete» ogni pochi secondi. Fino a 30 W lo
+# scambio e' «fermo».
+SOGLIA_RETE_W = 30
+# Anche sopra soglia ci sono punte di pochi secondi ai cambi di carico, prima che
+# la batteria le copra: un verso nuovo vale solo se resta per 20 secondi. Rigiocata
+# la stessa serie: da ~7.600 a ~55 cambi al giorno; un cambio vero si vede con
+# 20 s di ritardo.
+PERSISTENZA_RETE_S = 20
 # Per proporre la convenzione servono valori chiari: una differenza di almeno
 # 100 W fra produzione e consumo, e uno scambio di almeno 50 W.
 SOGLIA_PROPOSTA_BILANCIO = 100
@@ -134,16 +145,39 @@ def numero(stato: str | None) -> float | None:
 
 
 def verso_rete(scambio: str | None, convenzione: str) -> str | None:
-    """Immissione, prelievo o fermo; None se lo scambio non si legge."""
+    """Immissione, prelievo o fermo, lettura per lettura; None se lo scambio non
+    si legge. Quello che si mostra passa poi da verso_confermato()."""
     valore = numero(scambio)
     if valore is None:
         return None
-    if abs(valore) <= SOGLIA_W:
+    if abs(valore) <= SOGLIA_RETE_W:
         return "fermo"
     immette = valore > 0
     if convenzione == PRELIEVO_POSITIVO:
         immette = not immette
     return "immissione" if immette else "prelievo"
+
+
+def verso_confermato(
+    mostrato: str | None, letto: str | None, candidato: str | None, scaduto: bool
+) -> tuple[str | None, str | None]:
+    """Il verso da mostrare e quello in attesa di conferma: (mostrato, candidato).
+
+    Un verso nuovo diventa quello mostrato solo quando e' rimasto tale per
+    PERSISTENZA_RETE_S: il tempo lo conta chi chiama, e quando e' passato senza
+    che il letto cambiasse chiama con `scaduto` vero. Uno scambio che non si legge
+    si dice subito (None). Senza un verso di riferimento (`mostrato` None, cioe'
+    all'avvio) il primo valore non aspetta: non c'e' niente da confermare. Dopo
+    un buco chi chiama passa come `mostrato` l'ultimo verso noto, cosi' una punta
+    subito dopo il buco aspetta come tutte le altre.
+    """
+    if letto is None or mostrato is None:
+        return letto, None
+    if letto == mostrato:
+        return mostrato, None
+    if letto == candidato and scaduto:
+        return letto, None
+    return mostrato, letto
 
 
 def verso_batteria(potenza: str | None, convenzione: str) -> str | None:
@@ -162,12 +196,15 @@ def verso_batteria(potenza: str | None, convenzione: str) -> str | None:
 def autoconsumo(letture: Mapping[str, str | None], convenzione: str) -> float | None:
     """La quota di produzione che non finisce in rete, in percento (al decimo).
 
-    Se lo scambio con la rete e' collegato si calcola da quello: e' la
-    definizione giusta anche con la batteria, perche' l'energia che la carica
-    non esce di casa. Senza scambio si ripiega sul consumo (min fra produzione
-    e consumo), che con una batteria sottostima. Una fonte collegata ma non
-    leggibile non passa la parola all'altra: il valore resta sconosciuto.
-    Di notte (produzione zero) l'autoconsumo non ha senso: None.
+    Se lo scambio con la rete e' collegato si calcola da quello: l'energia che
+    carica la batteria non esce di casa, quindi conta come autoconsumo.
+    Un'immissione fino a SOGLIA_RETE_W vale zero: e' lo stesso rumore per cui il
+    verso della rete dice «fermo». Con la batteria in scarica che tiene lo
+    scambio a zero, +22 W immessi con 22 W prodotti davano 0 %, mentre il
+    fotovoltaico restava tutto in casa. Senza scambio si ripiega sul consumo
+    (min fra produzione e consumo), che con una batteria sottostima. Una fonte
+    collegata ma non leggibile non passa la parola all'altra: il valore resta
+    sconosciuto. Di notte (produzione zero) l'autoconsumo non ha senso: None.
     """
     produzione = numero(letture.get("produzione"))
     if produzione is None or produzione <= 0:
@@ -178,7 +215,9 @@ def autoconsumo(letture: Mapping[str, str | None], convenzione: str) -> float | 
         if scambio is None:
             return None
         immissione = -scambio if convenzione == PRELIEVO_POSITIVO else scambio
-        quota = (produzione - max(0.0, immissione)) / produzione
+        if immissione <= SOGLIA_RETE_W:
+            immissione = 0.0
+        quota = (produzione - immissione) / produzione
     elif "consumo" in letture:
         consumo = numero(letture["consumo"])
         if consumo is None:

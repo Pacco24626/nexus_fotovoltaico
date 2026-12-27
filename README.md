@@ -17,8 +17,8 @@ calcolare con le entità collegate:
 | Sensore | Quando c'è | Cosa dice |
 |---|---|---|
 | **Mappa impianto** | sempre | diagnostico: entità collegate, opzioni e valori calcolati. È il sensore da indicare nella card. |
-| **Autoconsumo** | con scambio rete o consumo | la quota di produzione che non finisce in rete, in %. Dallo scambio con la rete se c'è (esatto anche con la batteria), altrimenti dal consumo. Di notte è sconosciuto, non zero. |
-| **Verso rete** | con scambio rete | `immissione`, `prelievo` o `fermo` (sotto 5 W). Sconosciuto se lo scambio non si legge. |
+| **Autoconsumo** | con scambio rete o consumo | la quota di produzione che non finisce in rete, in %. Dallo scambio con la rete se c'è (conta anche quello che va nella batteria; un'immissione fino a 30 W è rumore e vale zero), altrimenti dal consumo. Di notte è sconosciuto, non zero. |
+| **Verso rete** | con scambio rete | `immissione`, `prelievo` o `fermo` (fino a 30 W). Un verso nuovo si mostra dopo 20 secondi che dura: così le oscillazioni di un accumulo che tiene lo scambio a zero non lo fanno lampeggiare. Sconosciuto se lo scambio non si legge. |
 | **Verso batteria** | con potenza batteria | `carica`, `scarica` o `fermo`. |
 
 Se togli una fonte da **Configura**, il sensore che ne dipendeva sparisce invece di restare

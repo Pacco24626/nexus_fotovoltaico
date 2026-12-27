@@ -90,16 +90,109 @@ async def main():
     hass.stati.imposta(f"{FV}consumo_abitazione", "810")
     b.v("con lo scambio ancora a -406 resta prelievo", rete.native_value == "prelievo")
     hass.stati.imposta(f"{FV}potenza_scambio_rete", "2430")
-    b.v("scambio positivo: immissione", rete.native_value == "immissione")
-    b.v("autoconsumo 25%", auto.native_value == 25.0)
+    b.v("l'autoconsumo segue subito: 25%", auto.native_value == 25.0)
+    b.v("il verso no: per 20 s resta prelievo", rete.native_value == "prelievo")
+    hass.avanza(19.9)
+    b.v("a 19,9 s ancora prelievo", rete.native_value == "prelievo")
+    hass.avanza(0.2)
+    b.v("a 20 s scambio positivo: immissione", rete.native_value == "immissione")
     b.v("icona dell'immissione", rete.icon == "mdi:transmission-tower-export")
     b.v("i sensori sono stati riscritti", getattr(rete, "scritture", 0) > scritture)
+    b.v("nessun timer rimasto", not hass.timer)
     fisse = getattr(mappa, "scritture", 0)
     hass.stati.imposta(f"{FV}produzione_giornaliera", "4.2")
     b.v("l'energia di oggi non muove i calcolati: nessuna riscrittura", getattr(mappa, "scritture", 0) == fisse)
     hass.stati.imposta(f"{FV}potenza_scambio_rete", "unavailable")
     b.v("scambio perso: verso sconosciuto, non «fermo»", rete.native_value is None)
     b.v("e autoconsumo sconosciuto", auto.native_value is None)
+
+    b.sezione("4b. Accumulo che tiene lo scambio a zero (dicembre 2026)")
+    hass7, entry7 = prepara(data_extra={"segno_rete": "immissione_positiva"})
+    hass7.stati.imposta(f"{FV}potenza_scambio_rete", "-3")
+    impianto7 = Impianto(hass7, entry7)
+    await impianto7.async_start()
+    rete7 = VersoReteSensor(impianto7)
+    await rete7.async_added_to_hass()
+    b.v("si parte fermi", rete7.native_value == "fermo")
+    # Lo scambio vero letto ogni ~5 s: rumore entro +-26 W, poi una punta da 89 W di 10 s.
+    visti = set()
+    for valore in ("7", "-10", "-5", "3", "26", "-26", "12", "89", "60", "-8", "4"):
+        hass7.stati.imposta(f"{FV}potenza_scambio_rete", valore)
+        visti.add(rete7.native_value)
+        hass7.avanza(5)
+        visti.add(rete7.native_value)
+    b.v("rumore e punta di 10 s: il verso e' stato sempre e solo «fermo»", visti == {"fermo"})
+    b.v("nessun timer rimasto appeso", not hass7.timer)
+
+    # Un prelievo vero: la batteria si e' vuotata.
+    hass7.stati.imposta(f"{FV}potenza_scambio_rete", "-2209")
+    hass7.avanza(10)
+    hass7.stati.imposta(f"{FV}potenza_scambio_rete", "-2150")
+    b.v("prelievo vero da 10 s: ancora fermo", rete7.native_value == "fermo")
+    hass7.avanza(10)
+    b.v("il conto non riparte a ogni lettura dello stesso verso: a 20 s prelievo", rete7.native_value == "prelievo")
+    hass7.stati.imposta(f"{FV}potenza_scambio_rete", "-1900")
+    b.v("un altro prelievo non fa partire niente", rete7.native_value == "prelievo" and not hass7.timer)
+
+    # Da prelievo a immissione passando per fermo: il candidato cambia, il conto riparte.
+    hass7.stati.imposta(f"{FV}potenza_scambio_rete", "10")
+    hass7.avanza(15)
+    hass7.stati.imposta(f"{FV}potenza_scambio_rete", "500")
+    hass7.avanza(15)
+    b.v("15 s di fermo poi 15 s di immissione: resta prelievo", rete7.native_value == "prelievo")
+    hass7.avanza(5)
+    b.v("20 s di immissione: immissione", rete7.native_value == "immissione")
+    b.v("un solo timer alla volta, e nessuno rimasto", not hass7.timer)
+
+    # Lo scambio si perde: si dice subito.
+    hass7.stati.imposta(f"{FV}potenza_scambio_rete", "-800")
+    b.v("in attesa di confermare il prelievo...", len(hass7.timer) == 1)
+    hass7.stati.imposta(f"{FV}potenza_scambio_rete", "unavailable")
+    b.v("...scambio perso: sconosciuto subito, e il timer annullato",
+        rete7.native_value is None and not hass7.timer)
+    hass7.stati.imposta(f"{FV}potenza_scambio_rete", "-800")
+    b.v("torna: si riparte dal verso di prima del buco, il nuovo aspetta",
+        rete7.native_value == "immissione" and len(hass7.timer) == 1)
+    hass7.avanza(20)
+    b.v("20 s dopo il ritorno: prelievo", rete7.native_value == "prelievo")
+
+    # Il caso trovato in revisione: fermo, un buco di 1 s, una punta da 35 W per 4 s.
+    # Prima il primo valore dopo il buco passava subito e poi restava per 20 s:
+    # la punta di 4 s diventava un'immissione di 24 s.
+    hass8, entry8 = prepara(data_extra={"segno_rete": "immissione_positiva"})
+    hass8.stati.imposta(f"{FV}potenza_scambio_rete", "10")
+    impianto8 = Impianto(hass8, entry8)
+    await impianto8.async_start()
+    visti = set()
+    for valore, secondi in (("unavailable", 1), ("35", 4), ("10", 5), ("-12", 5), ("8", 5), ("3", 5), ("0", 5)):
+        hass8.stati.imposta(f"{FV}potenza_scambio_rete", valore)
+        if valore != "unavailable":
+            visti.add(impianto8.derivate["verso_rete"])
+        hass8.avanza(secondi)
+        if valore != "unavailable":
+            visti.add(impianto8.derivate["verso_rete"])
+        else:
+            b.v("durante il buco: sconosciuto", impianto8.derivate["verso_rete"] is None)
+    b.v("buco e poi punta da 35 W: dopo il buco sempre e solo «fermo»", visti == {"fermo"})
+    b.v("e nessun timer appeso", not hass8.timer)
+    await impianto8.async_stop()
+
+    # Arresto con un'attesa in corso: il timer non deve restare.
+    hass7.stati.imposta(f"{FV}potenza_scambio_rete", "1200")
+    b.v("attesa in corso prima dell'arresto", len(hass7.timer) == 1)
+    await impianto7.async_stop()
+    rete7.rimuovi()
+    b.v("dopo l'arresto nessun timer resta, e nessun verso in attesa",
+        not hass7.timer and impianto7._candidato_rete is None)
+    hass7.avanza(30)
+    b.v("e il verso non cambia piu'", rete7.native_value == "prelievo")
+
+    # Il timer chiama nel ciclo degli eventi di Home Assistant solo se la funzione
+    # porta il segno di @callback: senza, girerebbe in un thread e la scrittura
+    # dello stato darebbe errore. Il finto HA non se ne accorgerebbe da solo.
+    b.v("la funzione del timer e quella dei cambi di stato sono @callback",
+        getattr(Impianto._al_timer_rete, "_hass_callback", False)
+        and getattr(Impianto._al_cambio, "_hass_callback", False))
 
     b.sezione("5. Convenzione opposta nelle opzioni")
     hass4, entry4 = prepara(opzioni={"segno_rete": "prelievo_positivo"})

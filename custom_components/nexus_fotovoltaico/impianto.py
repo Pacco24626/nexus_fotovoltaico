@@ -3,6 +3,8 @@
 Non legge niente dall'inverter: lavora solo sulle entita' che Home Assistant ha
 gia'. Quando una di queste cambia ricalcola verso della rete, verso della
 batteria e autoconsumo, e avvisa i sensori solo se il risultato e' cambiato.
+Il verso della rete cambia solo dopo PERSISTENZA_RETE_S di lettura costante:
+il tempo lo conta un timer, che si annulla se il verso letto torna indietro.
 """
 
 from __future__ import annotations
@@ -15,7 +17,7 @@ from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.entity_registry import EVENT_ENTITY_REGISTRY_UPDATED
-from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.helpers.event import async_call_later, async_track_state_change_event
 
 from .const import (
     CARICA_POSITIVA,
@@ -30,7 +32,14 @@ from .const import (
     RIFERIMENTO_PREDEFINITO,
     RUOLO_MAPPA,
 )
-from .logica import autoconsumo, rinomina, verso_batteria, verso_rete
+from .logica import (
+    PERSISTENZA_RETE_S,
+    autoconsumo,
+    rinomina,
+    verso_batteria,
+    verso_confermato,
+    verso_rete,
+)
 
 
 class Impianto:
@@ -43,6 +52,12 @@ class Impianto:
         self._ascoltatori: list[Callable[[], None]] = []
         self._annulla: list[Callable[[], None]] = []
         self._sparite: list[str] = []
+        # Il verso della rete in attesa di conferma, e il timer che la conta.
+        self._candidato_rete: str | None = None
+        self._annulla_timer_rete: Callable[[], None] | None = None
+        # L'ultimo verso mostrato prima di un buco: al ritorno dello scambio si
+        # riparte da li', e un verso diverso aspetta i suoi 20 secondi.
+        self._ultimo_verso_rete: str | None = None
 
     # -------------------------------------------------------------------------
     @property
@@ -94,6 +109,8 @@ class Impianto:
     async def async_stop(self) -> None:
         while self._annulla:
             self._annulla.pop()()
+        self._ferma_timer_rete()
+        self._candidato_rete = None
 
     @callback
     def async_add_listener(self, azione: Callable[[], None]) -> Callable[[], None]:
@@ -110,14 +127,33 @@ class Impianto:
         stato = self.hass.states.get(entity_id)
         return None if stato is None else stato.state
 
-    def _ricalcola(self) -> bool:
+    def _ricalcola(self, scaduto: bool = False) -> bool:
         entita = self.entita
         opzioni = self.opzioni
         letture = {slot: self._grezzo(entity_id) for slot, entity_id in entita.items()}
-        nuove = {
-            "verso_rete": verso_rete(letture["scambio_rete"], opzioni[CONF_SEGNO_RETE])
+        letto = (
+            verso_rete(letture["scambio_rete"], opzioni[CONF_SEGNO_RETE])
             if "scambio_rete" in letture
-            else None,
+            else None
+        )
+        riferimento = self.derivate["verso_rete"]
+        if riferimento is None:
+            riferimento = self._ultimo_verso_rete
+        mostrato, candidato = verso_confermato(
+            riferimento, letto, self._candidato_rete, scaduto
+        )
+        if mostrato is not None:
+            self._ultimo_verso_rete = mostrato
+        if candidato != self._candidato_rete:
+            # Candidato nuovo o sparito: il conto riparte da zero o si ferma.
+            self._ferma_timer_rete()
+            self._candidato_rete = candidato
+            if candidato is not None:
+                self._annulla_timer_rete = async_call_later(
+                    self.hass, PERSISTENZA_RETE_S, self._al_timer_rete
+                )
+        nuove = {
+            "verso_rete": mostrato,
             "verso_batteria": verso_batteria(letture["batteria"], opzioni[CONF_SEGNO_BATTERIA])
             if "batteria" in letture
             else None,
@@ -182,6 +218,22 @@ class Impianto:
     @callback
     def _al_cambio(self, _evento: Event) -> None:
         if self._ricalcola():
+            for azione in list(self._ascoltatori):
+                azione()
+
+    def _ferma_timer_rete(self) -> None:
+        if self._annulla_timer_rete is not None:
+            self._annulla_timer_rete()
+            self._annulla_timer_rete = None
+
+    @callback
+    def _al_timer_rete(self, _ora: Any) -> None:
+        """Il verso letto e' rimasto lo stesso per PERSISTENZA_RETE_S: si conferma.
+
+        Se nel frattempo fosse cambiato, il timer sarebbe gia' stato annullato.
+        """
+        self._annulla_timer_rete = None
+        if self._ricalcola(scaduto=True):
             for azione in list(self._ascoltatori):
                 azione()
 
